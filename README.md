@@ -65,7 +65,9 @@
 - 將 `rules/AGENTS.global.md` 同步至 `~/.gemini/config/rules/AGENTS.md`、`~/.gemini/GEMINI.md` 與 `~/.codex/AGENTS.md`
 - 將 10 個獨立 Skills + 3 個 Plugins（含 23 個 Skills）同步至 Antigravity (`~/.gemini/config/`)
 - 將全部 33 個通用 Skills 展開同步至 Codex (`~/.codex/skills/`)
-- 確保 `codegraph` MCP 同時註冊於 Antigravity (`mcp_config.json`) 與 Codex (`config.toml`)
+- 首次同步會建立 Antigravity 的 `mcp_config.json` 與 Codex 的 `config.toml` 並註冊 `codegraph` MCP。Codex 已有設定時，只在缺少註冊時新增。若整個 `mcp_servers` 寫成單一行內表格，腳本會報錯並保留原檔。
+
+可在 PowerShell 執行 `.\tests\Sync-Agents.Tests.ps1`，用暫存使用者目錄驗證首次與重複同步。
 
 ### 2. 為新專案一鍵建立 `.agents` 與 `AGENTS.md`
 

@@ -162,20 +162,49 @@ $codexCount = Sync-AllFlattenedSkills -TargetRoot (Join-Path $CodexRoot "skills"
 Write-Host "  + Synced $codexCount total skills (standalone + plugin skills) to ~/.codex/skills"
 
 $CodexConfigPath = Join-Path $CodexRoot "config.toml"
-if (Test-Path $CodexConfigPath) {
-    $tomlContent = Get-Content -Path $CodexConfigPath -Raw
-    if ($tomlContent -notmatch "\[mcp_servers\.codegraph\]") {
-        $codegraphToml = @"
-
+$codegraphToml = @"
 [mcp_servers.codegraph]
 command = "codegraph"
 args = ["serve", "--mcp"]
 "@
-        Add-Content -Path $CodexConfigPath -Value $codegraphToml
+
+# Hold the same file open for the check and append so two syncs cannot both add the server.
+$configFile = [IO.File]::Open($CodexConfigPath, 'OpenOrCreate', 'ReadWrite', 'None')
+try {
+    $reader = [IO.StreamReader]::new($configFile, [Text.Encoding]::UTF8, $true, 1024, $true)
+    try {
+        $tomlContent = $reader.ReadToEnd()
+    } finally {
+        $reader.Dispose()
+    }
+    $mcpKey = '(?:mcp_servers|"mcp_servers"|''mcp_servers'')'
+    $serverKey = '(?:codegraph|"codegraph"|''codegraph'')'
+    $tableStart = '(?m)^[ \t]*\['
+    $rootSettings = ($tomlContent -split $tableStart, 2)[0]
+    $codegraphTable = "(?m)^[ \t]*\[[ \t]*$mcpKey[ \t]*\.[ \t]*$serverKey[ \t]*[.\]]"
+    $mcpTable = "(?m)^[ \t]*\[[ \t]*$mcpKey[ \t]*\][^\r\n]*"
+    $mcpSettings = (($tomlContent -csplit $mcpTable, 2 | Select-Object -Skip 1) -split $tableStart, 2)[0]
+    $alreadyRegistered = $tomlContent -cmatch $codegraphTable -or
+        $rootSettings -cmatch "(?m)^[ \t]*$mcpKey[ \t]*\.[ \t]*$serverKey[ \t]*[.=]" -or
+        $mcpSettings -cmatch "(?m)^[ \t]*$serverKey[ \t]*[.=]"
+    if (-not $alreadyRegistered) {
+        # shortcut: Keep changes append-only. Use a TOML parser if merging inline MCP tables is needed.
+        if ($rootSettings -cmatch "(?m)^[ \t]*$mcpKey[ \t]*=") {
+            throw "Cannot append CodeGraph to an inline mcp_servers value in $CodexConfigPath."
+        }
+        $newline = if ($tomlContent.Contains("`n") -and -not $tomlContent.Contains("`r`n")) { "`n" } else { "`r`n" }
+        $entry = ($codegraphToml -replace '\r?\n', $newline) + $newline
+        if ($tomlContent.Length -gt 0) {
+            $entry = $newline + $entry
+        }
+        $bytes = [Text.Encoding]::UTF8.GetBytes($entry)
+        $configFile.Write($bytes, 0, $bytes.Length)
         Write-Host "  + Added [mcp_servers.codegraph] to ~/.codex/config.toml"
     } else {
         Write-Host "  = [mcp_servers.codegraph] already present in ~/.codex/config.toml"
     }
+} finally {
+    $configFile.Dispose()
 }
 
 # 4. Sync to Claude Code (~/.claude) if present or requested
